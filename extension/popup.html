@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FlowBridge</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header>
+    <div class="title">FlowBridge</div>
+    <span id="bridgeBadge" class="badge off">Offline</span>
+  </header>
+
+  <section class="status-grid">
+    <div class="row">
+      <span>Flow Tab</span>
+      <span id="tabState" class="val">—</span>
+    </div>
+    <div class="row">
+      <span>Layout</span>
+      <span id="layoutState" class="val">—</span>
+    </div>
+    <div class="row">
+      <span>Queue</span>
+      <span id="queueState" class="val">0 queued / 0 active</span>
+    </div>
+    <div class="row">
+      <span>Today</span>
+      <span id="todayState" class="val">0 img / 0 vid</span>
+    </div>
+    <div id="cooldownRow" class="row warn hidden">
+      <span>Cooldown</span>
+      <span id="cooldownState" class="val">0s</span>
+    </div>
+  </section>
+
+  <div id="notice" class="notice hidden"></div>
+
+  <section class="controls">
+    <button id="togglePauseBtn" class="btn primary">Pause</button>
+    <button id="stopBtn" class="btn danger">Stop</button>
+  </section>
+
+  <section class="settings">
+    <label>
+      <span>Pacing</span>
+      <select id="pacingSelect">
+        <option value="safe">Safe (2x, slower)</option>
+        <option value="normal">Normal (4x)</option>
+        <option value="fast">Fast (6x)</option>
+      </select>
+    </label>
+    <label class="check">
+      <input type="checkbox" id="chk2k" />
+      <span>Download images in 2K</span>
+    </label>
+    <label class="check">
+      <input type="checkbox" id="chk1080" />
+      <span>Download videos in 1080p</span>
+    </label>
+    <label class="check">
+      <input type="checkbox" id="chkDbg" />
+      <span>Use debugger input (recommended)</span>
+    </label>
+  </section>
+
+  <button id="doctorBtn" class="btn full">Run Selector Healthcheck</button>
+  <pre id="doctorOut" class="doctor hidden"></pre>
+
+  <script src="popup.js"></script>
+</body>
+</html>

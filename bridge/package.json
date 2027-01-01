@@ -1,0 +1,17 @@
+{
+  "name": "free-flow-bridge",
+  "version": "1.0.0",
+  "description": "Free clean-room local bridge and MCP server for automating Google Flow via Chrome MV3",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "bridge": "node src/bridge-server.js",
+    "mcp": "node src/mcp-server.js",
+    "test": "node --test src/test-bridge.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "ws": "^8.18.0",
+    "zod": "^3.24.0"
+  }
+}

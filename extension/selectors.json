@@ -1,0 +1,170 @@
+{
+  "version": "1.2.0",
+  "updatedAt": "2027-01-01",
+  "notes": "Verified against live flow.google.com composer AND open Settings popover on 2027-01-01. Supports native 1k/2k radio, Aspect ratio dropdown, Model family dropdown, Image/Video radios, and x1-x4 radios.",
+  "errorPhrases": {
+    "unusual_activity": [
+      "we noticed some unusual activity",
+      "unusual activity",
+      "you have not been charged for this generation"
+    ],
+    "policy_block": [
+      "might violate our policies",
+      "violates our policies",
+      "try a different prompt",
+      "safety policy",
+      "blocked by policy"
+    ]
+  },
+  "controls": {
+    "signInIndicator": [
+      { "css": "a[href*='accounts.google.com/ServiceLogin']" },
+      { "role": "button", "name": "sign in" },
+      { "role": "link", "name": "sign in" }
+    ],
+    "newProjectBtn": [
+      { "role": "button", "name": "new project" },
+      { "css": "button[aria-label*='New project' i]" },
+      { "text": "New project" }
+    ],
+    "promptInput": [
+      { "css": "div[role='textbox'][aria-label='What do you want to create?']" },
+      { "css": "div[contenteditable='true'][role='textbox']" },
+      { "css": "div[contenteditable='true'][aria-label*='create' i]" },
+      { "css": "textarea[placeholder*='create' i]" },
+      { "css": "div[contenteditable='true']" },
+      { "css": "textarea" }
+    ],
+    "submitBtn": [
+      { "css": "button[type='submit'][aria-label='Start generation']" },
+      { "css": "button[aria-label*='Start generation' i]" },
+      { "css": "button[type='submit']" },
+      { "role": "button", "name": "create", "exact": true },
+      { "role": "button", "name": "generate", "exact": true },
+      { "text": "arrow_forward", "exact": true }
+    ],
+    "settingsTriggerBtn": [
+      { "css": "button[aria-label='Settings trigger']" },
+      { "css": "button[aria-label*='Settings trigger' i]" },
+      { "role": "button", "name": "nano banana" },
+      { "role": "button", "name": "omni" },
+      { "role": "button", "name": "veo" }
+    ],
+    "addIngredientsBtn": [
+      { "css": "button[aria-label='Add ingredients to the prompt box']" },
+      { "css": "button[aria-label*='Add ingredients' i]" }
+    ],
+    "flowAgentBtn": [
+      { "css": "button[aria-label='Flow Agent']" }
+    ],
+    "modeDropdown": [
+      { "css": "button[aria-label='Settings trigger']" },
+      { "css": "button[aria-label*='mode' i]" },
+      { "role": "button", "name": "text to video" },
+      { "role": "button", "name": "frames to video" },
+      { "role": "button", "name": "ingredients to video" },
+      { "role": "button", "name": "create image" }
+    ],
+    "modelDropdown": [
+      { "css": "button[aria-label='Select model family']" },
+      { "css": "button[aria-label*='Select model' i]" },
+      { "css": "button[aria-label='Settings trigger']" }
+    ],
+    "aspectRatioBtn": [
+      { "css": "button[aria-label^='Aspect ratio:']" },
+      { "css": "button[aria-label*='Aspect ratio' i]" },
+      { "css": "button[aria-label='Settings trigger']" }
+    ],
+    "outputsBtn": [
+      { "css": "button[role='radio']", "text": "x1", "exact": true },
+      { "role": "radio", "name": "x1" },
+      { "css": "button[aria-label='Settings trigger']" }
+    ],
+    "resolution1kRadio": [
+      { "role": "radio", "name": "1k", "exact": true }
+    ],
+    "resolution2kRadio": [
+      { "role": "radio", "name": "2k", "exact": true }
+    ],
+    "imageModeRadio": [
+      { "role": "radio", "name": "image" }
+    ],
+    "videoModeRadio": [
+      { "role": "radio", "name": "video" }
+    ],
+    "durationBtn": [
+      { "css": "button[aria-label='Settings trigger']" },
+      { "role": "button", "name": "duration" },
+      { "role": "button", "name": "seconds" },
+      { "role": "button", "name": "8s" },
+      { "role": "button", "name": "6s" }
+    ],
+    "addMediaHeaderBtn": [
+      { "css": "button[aria-label='Add media menu']" },
+      { "css": "button[aria-label*='Add media' i]" },
+      { "role": "button", "name": "upload" }
+    ],
+    "fileInput": [
+      { "css": "input[type='file'][multiple]" },
+      { "css": "input[type='file']" }
+    ],
+    "startFrameSlot": [
+      { "role": "button", "name": "start frame" },
+      { "role": "button", "name": "first frame" },
+      { "text": "Start frame" },
+      { "text": "First frame" }
+    ],
+    "endFrameSlot": [
+      { "role": "button", "name": "end frame" },
+      { "role": "button", "name": "last frame" },
+      { "text": "End frame" },
+      { "text": "Last frame" }
+    ],
+    "assetPickerSearch": [
+      { "css": "input[placeholder*='Search' i]" },
+      { "css": "input[aria-label*='Search' i]" },
+      { "css": "input[type='search']" }
+    ],
+    "renameMenuItem": [
+      { "role": "menuitem", "name": "rename" },
+      { "text": "Rename", "exact": true }
+    ],
+    "renameInput": [
+      { "css": "div[role='dialog'] input[type='text']" },
+      { "css": "input[aria-label*='name' i]" },
+      { "css": "input[type='text']:focus" }
+    ],
+    "downloadBtn": [
+      { "css": "button[aria-label*='Download' i]" },
+      { "role": "button", "name": "download" },
+      { "role": "menuitem", "name": "download" }
+    ],
+    "resultMediaImage": [
+      { "css": "img[src^='https://'][alt]" },
+      { "css": "img[src^='blob:']" },
+      { "css": "img[src*='googleusercontent']" }
+    ],
+    "resultMediaVideo": [
+      { "css": "video[src]" },
+      { "css": "video source[src]" }
+    ]
+  },
+  "modeLabels": {
+    "flow-text-to-image": ["Create image", "Image", "Text to image"],
+    "flow-image-to-image": ["Create image", "Image", "Image to image"],
+    "flow-text-to-video": ["Text to video", "Video"],
+    "flow-frame-to-video": ["Frames to video", "Frames"],
+    "flow-ingredients-to-video": ["Ingredients to video", "Ingredients"],
+    "flow-video-to-video": ["Video to video"]
+  },
+  "modelLabels": {
+    "nano-banana-3": ["Nano Banana 3", "Nano Banana Pro"],
+    "nano-banana-2": ["Nano Banana 2.1", "Nano Banana 2"],
+    "nano-banana-2-lite": ["Nano Banana 2 Lite"],
+    "omni-flash": ["Omni Flash", "Omni 1.2", "Omni"],
+    "veo-3.1-lite": ["Veo 3.1 - Lite", "Veo 3.1 Lite"],
+    "veo-3.1-lite-lower-priority": ["Lower Priority", "Veo 3.1 Lite"],
+    "veo-3.1-fast": ["Veo 3.1 - Fast", "Veo 3.1 Fast"],
+    "veo-3.1-quality": ["Veo 3.1 - Quality", "Veo 3.1 Quality"]
+  }
+}

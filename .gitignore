@@ -1,0 +1,17 @@
+# Dependencies
+bridge/node_modules/
+node_modules/
+
+# Runtime state & logs (keep personal dumps/images out of Git)
+state/
+logs/
+assets/logo-concepts/
+*.log
+*.tmp
+
+# OS / Editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
