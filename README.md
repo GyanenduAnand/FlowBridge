@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" alt="FlowBridge Logo" width="128" height="128" />
+  <img src="assets/live-showcase.png" alt="FlowBridge Verified Live Output" width="100%" />
 </p>
 
 <h1 align="center">FlowBridge</h1>
@@ -18,6 +18,16 @@
 
 ---
 
+## How It Works
+
+![How FlowBridge Works](assets/how-it-works.png)
+
+1. **AI Agent (MCP):** Calls tools like `flow_generate`, `flow_status`, `flow_get_job`, `flow_list_jobs`, `flow_control`, and `flow_doctor`.
+2. **Chrome Extension (MV3):** Connects locally to the auto-started daemon (`127.0.0.1:41777`), uses unthrottled service-worker timers + `MutationObserver` so it never stalls behind other apps, sends trusted pointer/keyboard input via `chrome.debugger`, and captures Chrome's real `2K Upscaled` download.
+3. **Google Flow (`flow.google.com`):** Runs entirely inside your own signed-in session — zero API keys, zero external servers, 100% local, saving files directly to your project folder (`output_dir` + `filename`).
+
+---
+
 ## Why FlowBridge? (How It Helps You)
 
 Generating images and videos inside **Google Flow** (`flow.google.com`) manually takes endless clicking, waiting, renaming, and downloading — and paid third-party connector extensions add daily limits or force you to keep a side panel open.
@@ -32,26 +42,6 @@ Generating images and videos inside **Google Flow** (`flow.google.com`) manually
 - **Easy maintenance when Google updates Flow** — every UI selector lives in one external `extension/selectors.json` file that **hot-reloads live** with no restart, plus automatic DOM/ARIA dumps whenever a button moves.
 
 > **Important:** FlowBridge removes *only* third-party extension limits. Your own Google Flow account credits, quotas, and anti-bot checks still apply.
-
----
-
-## Verified Live Output
-
-Every image below was generated, detected, downloaded, converted, and saved automatically by FlowBridge on Google Flow:
-
-![FlowBridge Verified Live Output](assets/live-showcase.png)
-
----
-
-## How It Works
-
-![How FlowBridge Works](assets/how-it-works.png)
-
-1. **AI Agent (MCP):** Calls tools like `flow_generate`, `flow_status`, `flow_get_job`, `flow_list_jobs`, `flow_control`, and `flow_doctor`.
-2. **Local Bridge Daemon (`127.0.0.1:41777`):** Auto-starts locally, validates every request before touching the browser (files exist, aspect ratio rules, ingredient caps), manages the queue + anti-bot backoff, deduplicates uploaded references by SHA-256 hash per project, and converts WebP downloads to valid PNG/JPG when requested.
-3. **Chrome Extension (MV3):** Connects over local WebSocket, uses unthrottled service-worker timers + `MutationObserver` so it never stalls behind other apps, sends trusted pointer/keyboard input via `chrome.debugger`, and captures Chrome's real `2K Upscaled` download.
-4. **Google Flow (`flow.google.com`):** Runs entirely inside your own signed-in session — zero API keys, zero external servers, 100% local.
-5. **Project Folder:** Files land right where you want them (`output_dir` + `filename`), ready for editing or video pipelines.
 
 ---
 
@@ -92,7 +82,7 @@ Paste the snippet printed by `setup.ps1` / `setup.sh` into your agent's MCP conf
   "mcpServers": {
     "free-flow-bridge": {
       "command": "node",
-      "args": ["/path/to/free-flow-bridge/bridge/src/mcp-server.js"]
+      "args": ["/path/to/FlowBridge/bridge/src/mcp-server.js"]
     }
   }
 }
@@ -134,13 +124,13 @@ npm test
 
 ## Repository Structure
 ```text
-free-flow-bridge/
-├── assets/          # Logo, architecture diagram, setup guide & live showcase
-├── bridge/          # Local Node.js daemon, queue, validator, MCP server & tests
-├── extension/       # Unpacked Chrome MV3 extension + hot-reloadable selectors.json
-├── setup.ps1        # One-command Windows setup
-├── setup.sh         # One-command macOS/Linux setup
-├── LICENSE          # MIT License
+FlowBridge/
+├── assets/     # Logo, diagrams & showcase
+├── bridge/     # Daemon, queue, MCP & tests
+├── extension/  # Chrome MV3 & selectors.json
+├── setup.ps1   # Windows setup script
+├── setup.sh    # macOS/Linux setup script
+├── LICENSE     # MIT License
 └── README.md
 ```
 
