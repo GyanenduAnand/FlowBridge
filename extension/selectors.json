@@ -1,7 +1,7 @@
 {
-  "version": "1.2.0",
-  "updatedAt": "2027-01-01",
-  "notes": "Verified against live flow.google.com composer AND open Settings popover on 2027-01-01. Supports native 1k/2k radio, Aspect ratio dropdown, Model family dropdown, Image/Video radios, and x1-x4 radios.",
+  "version": "1.3.0",
+  "updatedAt": "2027-01-02",
+  "notes": "Verified against live flow.google.com composer, Settings popover, and Add media menu on 2027-01-02. Added exact uploadMenuItem ('upload Upload') selector.",
   "errorPhrases": {
     "unusual_activity": [
       "we noticed some unusual activity",
@@ -103,6 +103,11 @@
       { "css": "button[aria-label='Add media menu']" },
       { "css": "button[aria-label*='Add media' i]" },
       { "role": "button", "name": "upload" }
+    ],
+    "uploadMenuItem": [
+      { "role": "menuitem", "name": "upload" },
+      { "text": "upload Upload", "exact": true },
+      { "text": "Upload", "exact": true }
     ],
     "fileInput": [
       { "css": "input[type='file'][multiple]" },

@@ -248,33 +248,96 @@
     return new File([bytes], filename, { type: mimeType || "application/octet-stream" });
   }
 
-  async function attachFilesToInput(selectors, refs) {
+  async function attachFilesToInput(selectors, refs, debug) {
     const fileRefs = refs.filter((r) => r.kind === "file");
     if (!fileRefs.length) return [];
-    let inputHit = findControl(selectors, "fileInput");
-    if (!inputHit) {
-      const addHit = await waitForControl(selectors, "addMediaHeaderBtn", 6000);
-      if (!addHit) {
-        return { errorCode: "selector_miss", error: "Could not locate addMediaHeaderBtn or fileInput", dumpLabel: "addMediaHeaderBtn" };
+
+    const uploadedAssets = fileRefs.map((r) => ({
+      hash: r.hash,
+      assetName: r.filename,
+      originalPath: r.originalPath,
+    }));
+
+    const fillInputDirectly = async (inputEl) => {
+      const dt = new DataTransfer();
+      for (const r of fileRefs) {
+        dt.items.add(base64ToFile(r.base64, r.filename, r.mimeType));
       }
-      await realClick(addHit.el);
+      inputEl.files = dt.files;
+      inputEl.dispatchEvent(new Event("change", { bubbles: true }));
+      if (debug) debug.push(`upload.directInput files=${fileRefs.length}`);
+      await sleep(3000);
+      return uploadedAssets;
+    };
+
+    // Fast path: if an <input type="file"> is already mounted in DOM
+    let inputHit = findControl(selectors, "fileInput");
+    if (inputHit) return await fillInputDirectly(inputHit.el);
+
+    // Step 1: Click the header "+" ("Add media menu") button
+    const addHit = await waitForControl(selectors, "addMediaHeaderBtn", 6000);
+    if (!addHit) {
+      return { errorCode: "selector_miss", error: "Could not locate addMediaHeaderBtn or fileInput", dumpLabel: "addMediaHeaderBtn" };
+    }
+    await realClick(addHit.el, debug);
+    await sleep(400);
+
+    // Step 2: Check for Flow's "upload Upload" menuitem (new two-step upload flow!)
+    let uploadItem = await waitForControl(selectors, "uploadMenuItem", 2500);
+    if (!uploadItem) {
+      // Fallback: synthetic .click() opens Radix/Material menus reliably even behind another app
+      addHit.el.click();
+      if (debug) debug.push("upload: used direct .click() fallback on Add media menu");
+      uploadItem = await waitForControl(selectors, "uploadMenuItem", 2500);
+    }
+
+    if (uploadItem) {
+      if (debug) debug.push(`upload.menuItem="${norm(uploadItem.el.innerText)}"`);
+      const localPaths = fileRefs.map((r) => r.originalPath).filter(Boolean);
+
+      // Preferred: intercept native file chooser via CDP (zero OS dialog, works even when <input> is created on click!)
+      if (localPaths.length === fileRefs.length) {
+        const armed = await chrome.runtime.sendMessage({
+          type: "dbg.armFileChooser",
+          files: localPaths,
+          timeoutMs: 12_000,
+        }).catch(() => null);
+
+        if (armed?.ok) {
+          if (debug) debug.push(`upload.cdpArmed files=${localPaths.length}`);
+          uploadItem.el.click();
+          const waited = await chrome.runtime.sendMessage({ type: "dbg.waitFileChooser" }).catch(() => null);
+          if (waited?.ok) {
+            if (debug) debug.push(`upload.cdpSuccess count=${waited.count}`);
+            await sleep(3500);
+            return uploadedAssets;
+          }
+          if (debug) debug.push(`upload.cdpFallback=${waited?.error || "failed"}`);
+          await chrome.runtime.sendMessage({ type: "dbg.disarmFileChooser" }).catch(() => {});
+        } else {
+          if (debug) debug.push(`upload.cdpUnavailable=${armed?.error || "no debugger"}`);
+          uploadItem.el.click();
+        }
+      } else {
+        uploadItem.el.click();
+      }
       await sleep(500);
-      inputHit = await waitForControl(selectors, "fileInput", 5000);
+    }
+
+    // Fallback: look for mounted <input type="file"> (including hidden) after clicking Upload menu item
+    inputHit = await waitForControl(selectors, "fileInput", 5000);
+    if (!inputHit) {
+      const anyFileInput = document.querySelector("input[type='file']");
+      if (anyFileInput) inputHit = { el: anyFileInput };
     }
     if (!inputHit) {
-      return { errorCode: "selector_miss", error: "Could not locate fileInput after clicking + button", dumpLabel: "fileInput" };
+      return {
+        errorCode: "selector_miss",
+        error: "Could not locate fileInput after clicking + -> Upload menu item",
+        dumpLabel: "fileInput",
+      };
     }
-    const dt = new DataTransfer();
-    const uploadedAssets = [];
-    for (const r of fileRefs) {
-      const file = base64ToFile(r.base64, r.filename, r.mimeType);
-      dt.items.add(file);
-      uploadedAssets.push({ hash: r.hash, assetName: r.filename, originalPath: r.originalPath });
-    }
-    inputHit.el.files = dt.files;
-    inputHit.el.dispatchEvent(new Event("change", { bubbles: true }));
-    await sleep(2500);
-    return uploadedAssets;
+    return await fillInputDirectly(inputHit.el);
   }
 
   async function configureComposerSettings(selectors, job, debug) {
@@ -419,15 +482,24 @@
     const searchHit = await waitForControl(selectors, "assetPickerSearch", 4000);
     if (searchHit) {
       await fillPrompt(searchHit.el, name);
-      await sleep(500);
+      await sleep(600);
     }
     const target = norm(name);
-    const rows = [...document.querySelectorAll("button, [role='option'], [role='listitem'], li, div")].filter(
-      (el) => isVisible(el) && el.children.length <= 4 && norm(el.innerText || el.textContent).includes(target)
-    );
+    const stem = norm(name.replace(/\.[^.]+$/, ""));
+    const scope = document.querySelector("[role='dialog'], [role='listbox'], [role='menu']") || document;
+    const matchIn = (root, sel) =>
+      [...root.querySelectorAll(sel)].filter((el) => {
+        if (!isVisible(el) || el.children.length > 4) return false;
+        const t = norm(el.getAttribute("aria-label") || el.innerText || el.textContent);
+        return t.includes(target) || (stem.length >= 4 && t.includes(stem));
+      });
+    const rows =
+      matchIn(scope, "[role='option'], [role='listitem'], button, li").length
+        ? matchIn(scope, "[role='option'], [role='listitem'], button, li")
+        : matchIn(document, "[role='option'], [role='listitem'], button, li");
     if (!rows.length) return false;
     await realClick(rows[0]);
-    await sleep(400);
+    await sleep(450);
     return true;
   }
 
@@ -597,7 +669,7 @@
     return { ok: true, debug };
   }
 
-  async function waitForNewMedia(selectors, kind, beforeState, expectedCount, timeoutMs, debug) {
+  async function waitForNewMedia(selectors, kind, beforeState, expectedCount, timeoutMs, debug, skipLabels = new Set()) {
     await sleep(4000);
     const end = Date.now() + timeoutMs;
     const found = new Map();
@@ -629,7 +701,8 @@
           if (kind === "image" && el.tagName === "IMG" && el.naturalWidth > 0 && el.naturalWidth < 256) continue;
           const card = el.closest("[role='listitem'], article, figure") || el.parentElement?.parentElement?.parentElement;
           const cardLabel = getCardTitleLabel(card);
-          if (cardLabel && beforeState.labels.has(cardLabel)) continue;
+          // Only skip exact uploaded ref filenames — never skip a brand-new URL just because Flow reused a similar AI caption
+          if (cardLabel && skipLabels.has(norm(cardLabel))) continue;
           found.set(src, { url: src, kind, y: Math.round(rect.y), x: Math.round(rect.x), w: el.naturalWidth || 0, h: el.naturalHeight || 0, label: cardLabel });
         }
         if (found.size >= expectedCount) {
@@ -710,11 +783,12 @@
 
     // Utility: bulk upload assets
     if (job.mode === "flow-upload-assets") {
-      const uploaded = await attachFilesToInput(selectors, job.refs || []);
+      const debug = [];
+      const uploaded = await attachFilesToInput(selectors, job.refs || [], debug);
       if (!Array.isArray(uploaded)) {
-        return { ok: false, ...uploaded, dump: buildDomDump(uploaded.dumpLabel || "upload", selectors) };
+        return { ok: false, ...uploaded, dump: { ...buildDomDump(uploaded.dumpLabel || "upload", selectors), debug } };
       }
-      return { ok: true, mediaUrls: [], uploadedAssets: uploaded, meta: { uploadedCount: uploaded.length } };
+      return { ok: true, mediaUrls: [], uploadedAssets: uploaded, meta: { uploadedCount: uploaded.length, debug } };
     }
 
     // Utility: rename existing asset
@@ -758,7 +832,7 @@
     }
 
     // Standard generation flow (images & videos)
-    const promptHit = await waitForControl(selectors, "promptInput", 10_000);
+    let promptHit = await waitForControl(selectors, "promptInput", 10_000);
     if (!promptHit) {
       return {
         ok: false,
@@ -790,49 +864,101 @@
         };
       }
       if (fileRefs.length) {
-        const res = await attachFilesToInput(selectors, fileRefs);
+        const res = await attachFilesToInput(selectors, fileRefs, debug);
         if (!Array.isArray(res)) {
-          return { ok: false, ...res, dump: buildDomDump(res.dumpLabel || "frame_upload", selectors) };
+          return { ok: false, ...res, dump: { ...buildDomDump(res.dumpLabel || "frame_upload", selectors), debug } };
         }
         uploadedAssets = res;
       }
-      if (assetRefs[0]) {
-        await realClick(startSlot.el);
-        await sleep(300);
-        await selectAssetByName(selectors, assetRefs[0].assetName);
+      const frameTargets = [
+        ...assetRefs.map((a) => a.assetName),
+        ...uploadedAssets.map((u) => u.assetName),
+      ];
+      if (frameTargets[0]) {
+        await realClick(startSlot.el, debug);
+        await sleep(350);
+        const okStart = await selectAssetByName(selectors, frameTargets[0]);
+        debug.push(`frame.start("${frameTargets[0]}")=${okStart}`);
       }
-      if (assetRefs[1]) {
+      if (frameTargets[1]) {
         const endSlot = await waitForControl(selectors, "endFrameSlot", 3000);
         if (endSlot) {
-          await realClick(endSlot.el);
-          await sleep(300);
-          await selectAssetByName(selectors, assetRefs[1].assetName);
+          await realClick(endSlot.el, debug);
+          await sleep(350);
+          const okEnd = await selectAssetByName(selectors, frameTargets[1]);
+          debug.push(`frame.end("${frameTargets[1]}")=${okEnd}`);
         }
       }
     } else if (job.refs?.length) {
       if (fileRefs.length) {
-        const res = await attachFilesToInput(selectors, fileRefs);
+        const res = await attachFilesToInput(selectors, fileRefs, debug);
         if (!Array.isArray(res)) {
-          return { ok: false, ...res, dump: buildDomDump(res.dumpLabel || "ref_upload", selectors) };
+          return { ok: false, ...res, dump: { ...buildDomDump(res.dumpLabel || "ref_upload", selectors), debug } };
         }
         uploadedAssets = res;
       }
-      for (const a of assetRefs) {
+      // Header Upload adds files to the project library — attach BOTH existing & newly uploaded refs into the prompt box
+      const allToAttach = [
+        ...assetRefs.map((a) => a.assetName),
+        ...uploadedAssets.map((u) => u.assetName),
+      ];
+      for (const name of allToAttach) {
         const addBtn = findControl(selectors, "addIngredientsBtn") || findControl(selectors, "addMediaHeaderBtn");
         if (addBtn) {
-          await realClick(addBtn.el);
-          await sleep(350);
+          await realClick(addBtn.el, debug);
+          await sleep(400);
         }
-        await selectAssetByName(selectors, a.assetName);
+        const attached = await selectAssetByName(selectors, name);
+        debug.push(`attach("${name}")=${attached}`);
+        if (!attached) {
+          addBtn?.el?.click?.();
+          await sleep(400);
+          const retry = await selectAssetByName(selectors, name);
+          debug.push(`attach.retry("${name}")=${retry}`);
+        }
       }
     }
 
+    // Give Flow a beat to finish rendering newly uploaded ref tiles before snapshotting gallery state
+    if (uploadedAssets.length > 0 || assetRefs.length > 0) {
+      await sleep(1200);
+    }
     scrollGalleryTop();
     await sleep(400);
     const beforeMedia = snapshotGalleryState(job.kind);
     debug.push(`before.srcs=${beforeMedia.srcs.size} labels=${beforeMedia.labels.size}`);
 
-    const filledText = await fillPrompt(promptHit.el, job.prompt, debug);
+    // Re-query promptInput AFTER attaching ingredients — Flow re-mounts/resizes the textbox when chips appear!
+    promptHit = await waitForControl(selectors, "promptInput", 8000);
+    if (!promptHit) {
+      return {
+        ok: false,
+        errorCode: "selector_miss",
+        error: "Could not re-locate promptInput after attaching references.",
+        dump: { ...buildDomDump("prompt_refocus_failed", selectors), debug },
+        dumpLabel: "prompt_refocus_failed",
+      };
+    }
+
+    let filledText = await fillPrompt(promptHit.el, job.prompt, debug);
+    if (filledText.length < Math.min(5, job.prompt.length)) {
+      // Extra retry: focus fresh textbox, click near left edge, and retry insertText
+      await sleep(300);
+      promptHit = findControl(selectors, "promptInput") || promptHit;
+      const r = promptHit.el.getBoundingClientRect();
+      isSelfActing = true;
+      try {
+        await chrome.runtime.sendMessage({ type: "dbg.click", x: r.left + 28, y: r.top + r.height / 2 }).catch(() => {});
+        await sleep(150);
+        promptHit.el.focus();
+        await chrome.runtime.sendMessage({ type: "dbg.insertText", text: job.prompt }).catch(() => {});
+        await sleep(220);
+      } finally {
+        isSelfActing = false;
+      }
+      filledText = readPromptText(findControl(selectors, "promptInput")?.el || promptHit.el);
+      debug.push(`fill.retry len=${filledText.length}`);
+    }
     await sleep(350);
     if (filledText.length < Math.min(5, job.prompt.length)) {
       return {
@@ -863,7 +989,7 @@
       await sleep(500);
       enabled = !submitHit.el.disabled && submitHit.el.getAttribute("aria-disabled") !== "true";
     }
-    debug.push(`submit.enabled=${enabled} textBeforeClear=${readPromptText(promptHit.el).length}`);
+    debug.push(`submit.enabled=${enabled} textBeforeClear=${readPromptText(findControl(selectors, "promptInput")?.el || promptHit.el).length}`);
     if (!enabled) {
       return {
         ok: false,
@@ -882,7 +1008,8 @@
       await sleep(300);
       const errBanner = detectErrorBanner(selectors);
       if (errBanner) return { ok: false, ...errBanner };
-      if (readPromptText(promptHit.el).length === 0) {
+      const livePrompt = findControl(selectors, "promptInput")?.el || promptHit.el;
+      if (readPromptText(livePrompt).length === 0) {
         cleared = true;
         break;
       }
@@ -890,8 +1017,11 @@
     debug.push(`submit.cleared=${cleared}`);
     scrollGalleryTop();
 
+    const skipLabels = new Set(
+      [...uploadedAssets.map((u) => u.assetName), ...assetRefs.map((a) => a.assetName)].map((s) => norm(s))
+    );
     const timeoutMs = job.kind === "video" ? 540_000 : 180_000;
-    const waited = await waitForNewMedia(selectors, job.kind, beforeMedia, job.outputs || 1, timeoutMs, debug);
+    const waited = await waitForNewMedia(selectors, job.kind, beforeMedia, job.outputs || 1, timeoutMs, debug, skipLabels);
     if (!waited.ok) {
       return {
         ok: false,

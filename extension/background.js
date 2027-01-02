@@ -16,6 +16,38 @@ let activeSettings = {
 let debuggerAttachedTabId = null;
 const pendingDownloads = new Map(); // downloadId -> { resolve, reject, timer }
 const downloadCaptureQueue = []; // array of { resolve, reject, timer, startedId }
+let pendingFileChooser = null; // { tabId, files, resolve, timer }
+
+async function disarmFileChooser(tabId) {
+  try {
+    await chrome.debugger.sendCommand({ tabId }, "Page.setInterceptFileChooserDialog", { enabled: false });
+  } catch {
+    // ignore if detached
+  }
+}
+
+chrome.debugger.onEvent.addListener(async (source, method, params) => {
+  if (method !== "Page.fileChooserOpened") return;
+  if (!pendingFileChooser || source.tabId !== pendingFileChooser.tabId) return;
+  const entry = pendingFileChooser;
+  pendingFileChooser = null;
+  clearTimeout(entry.timer);
+  try {
+    if (params?.backendNodeId) {
+      await chrome.debugger.sendCommand({ tabId: source.tabId }, "DOM.setFileInputFiles", {
+        files: entry.files,
+        backendNodeId: params.backendNodeId,
+      });
+      entry.resolve({ ok: true, count: entry.files.length, mode: "cdp_file_chooser" });
+    } else {
+      entry.resolve({ ok: false, error: "File chooser opened without backendNodeId" });
+    }
+  } catch (err) {
+    entry.resolve({ ok: false, error: err?.message || String(err) });
+  } finally {
+    await disarmFileChooser(source.tabId);
+  }
+});
 
 function armBrowserDownloadCapture(timeoutMs = 90_000) {
   return new Promise((resolve, reject) => {
@@ -553,6 +585,63 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           x: Math.round(msg.x),
           y: Math.round(msg.y),
         });
+        sendResponse({ ok: true });
+        return;
+      }
+      if (msg.type === "dbg.armFileChooser" && sender.tab) {
+        const files = Array.isArray(msg.files) ? msg.files.filter(Boolean) : [];
+        if (!files.length) {
+          sendResponse({ ok: false, error: "No local file paths provided" });
+          return;
+        }
+        const attached = await ensureDebugger(sender.tab.id);
+        if (!attached) {
+          sendResponse({ ok: false, fallback: true, error: "Debugger not attached" });
+          return;
+        }
+        try {
+          await chrome.debugger.sendCommand({ tabId: sender.tab.id }, "Page.enable");
+          await chrome.debugger.sendCommand({ tabId: sender.tab.id }, "DOM.enable");
+          await chrome.debugger.sendCommand({ tabId: sender.tab.id }, "Page.setInterceptFileChooserDialog", { enabled: true });
+        } catch (err) {
+          sendResponse({ ok: false, fallback: true, error: err?.message || String(err) });
+          return;
+        }
+        if (pendingFileChooser) {
+          clearTimeout(pendingFileChooser.timer);
+          pendingFileChooser.resolve({ ok: false, error: "Replaced by newer file chooser arm" });
+          pendingFileChooser = null;
+        }
+        const timeoutMs = Math.min(20_000, Math.max(4_000, Number(msg.timeoutMs || 12_000)));
+        const promise = new Promise((resolve) => {
+          const timer = setTimeout(async () => {
+            if (pendingFileChooser?.resolve === resolve) pendingFileChooser = null;
+            await disarmFileChooser(sender.tab.id);
+            resolve({ ok: false, timeout: true, error: "Timed out waiting for Flow file chooser dialog" });
+          }, timeoutMs);
+          pendingFileChooser = { tabId: sender.tab.id, files, resolve, timer };
+        });
+        pendingFileChooser.promise = promise;
+        sendResponse({ ok: true, armed: true });
+        return;
+      }
+      if (msg.type === "dbg.waitFileChooser" && sender.tab) {
+        if (!pendingFileChooser || pendingFileChooser.tabId !== sender.tab.id) {
+          sendResponse({ ok: false, error: "No armed file chooser" });
+          return;
+        }
+        const result = await pendingFileChooser.promise;
+        sendResponse(result);
+        return;
+      }
+      if (msg.type === "dbg.disarmFileChooser" && sender.tab) {
+        if (pendingFileChooser?.tabId === sender.tab.id) {
+          clearTimeout(pendingFileChooser.timer);
+          const entry = pendingFileChooser;
+          pendingFileChooser = null;
+          entry.resolve({ ok: false, cancelled: true });
+        }
+        await disarmFileChooser(sender.tab.id);
         sendResponse({ ok: true });
         return;
       }
