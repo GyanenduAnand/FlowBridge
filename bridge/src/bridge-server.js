@@ -472,6 +472,16 @@ wss.on("connection", (ws, req) => {
         sendToExtension({ type: "bridge.status", status: queue.getStatusSnapshot() });
         break;
 
+      case "job.submitted":
+        queue.markSubmitted(msg.jobId);
+        sendToExtension({ type: "bridge.status", status: queue.getStatusSnapshot() });
+        break;
+
+      case "tab.closed":
+        queue.handleTabClosed(msg.reason);
+        sendToExtension({ type: "bridge.status", status: queue.getStatusSnapshot() });
+        break;
+
       case "job.downloading":
         queue.markDownloading(msg.jobId);
         break;

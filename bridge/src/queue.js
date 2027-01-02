@@ -36,10 +36,17 @@ export class JobQueue {
       userActive: false,
     };
 
-    // Recover any jobs left "running" across daemon restart back to queued
+    // Recover any jobs left "running" or "downloading" across daemon restart.
+    // Never blindly re-queue a job that was already submitted to Google Flow.
     for (const job of this.store.data.jobs) {
       if (job.status === "running" || job.status === "downloading") {
-        job.status = "queued";
+        if (job.submitted) {
+          job.status = "failed";
+          job.errorCode = "needs_check";
+          job.error = "Daemon restarted after prompt was submitted. Check the Flow tab before retrying to avoid duplicate generation.";
+        } else {
+          job.status = "queued";
+        }
         job.updatedAt = new Date().toISOString();
       }
     }
@@ -63,6 +70,8 @@ export class JobQueue {
       id,
       status: "queued",
       attempts: 0,
+      submitted: false,
+      submittedAt: null,
       files: [],
       error: null,
       errorCode: null,
@@ -184,6 +193,9 @@ export class JobQueue {
   failJob(jobId, { error, errorCode = "unknown", dumpFile = null } = {}) {
     const job = this.getJob(jobId);
     if (!job) return null;
+    // If tab-close handler already paused/re-queued or flagged needs_check, ignore late duplicate errors
+    if (job.status === "queued" && job.errorCode === "tab_closed") return job;
+    if (job.status === "failed" && job.errorCode === "needs_check") return job;
     this.inFlight.delete(jobId);
     job.dumpFile = dumpFile || job.dumpFile || null;
     job.updatedAt = new Date().toISOString();
@@ -199,8 +211,11 @@ export class JobQueue {
       this.lastWarning = `Unusual activity detected (flag #${this.consecutiveFlags}). Pausing ${Math.round(waitMs / 60000)}m before retrying.`;
       this.onLog(this.lastWarning);
 
-      // Put back at front of queue without incrementing attempts
+      // Put back at front of queue without incrementing attempts.
+      // Flow rejected the submit explicitly, so it is safe to reset submitted.
       job.status = "queued";
+      job.submitted = false;
+      job.submittedAt = null;
       job.error = error || "Unusual activity — queued for automatic retry after cooldown";
       job.errorCode = "unusual_activity";
       const idx = this.store.data.jobs.indexOf(job);
@@ -214,7 +229,9 @@ export class JobQueue {
       return job;
     }
 
-    // Never retry content policy blocks, selector misses, cancelled, or invalid inputs
+    // Never retry content policy blocks, selector misses, cancelled, invalid inputs,
+    // tab_closed, or needs_check. Also refuse to retry a transient failure if the
+    // prompt may already have been submitted to Google Flow.
     const nonRetryable = new Set([
       "policy_block",
       "selector_miss",
@@ -222,7 +239,21 @@ export class JobQueue {
       "not_logged_in",
       "narrow_layout",
       "validation_error",
+      "tab_closed",
+      "needs_check",
     ]);
+
+    if (errorCode === "transient" && job.submitted) {
+      job.status = "failed";
+      job.errorCode = "needs_check";
+      job.error = `Stopped auto-retry after prompt submission to avoid duplicate generation (${error || "transient error"}). Check the Flow tab before retrying.`;
+      this.lastWarning = `Job ${job.id} needs manual check (interrupted after submit)`;
+      this.store.recordFailed();
+      this.store.recordRunJob(job.runName, job);
+      this._resolveWaiters(job);
+      this.scheduleTick(200);
+      return job;
+    }
 
     if (!nonRetryable.has(errorCode) && errorCode === "transient" && job.attempts < ANTI_BOT.maxTransientRetries) {
       job.status = "queued";
@@ -246,6 +277,48 @@ export class JobQueue {
     this._resolveWaiters(job);
     this.scheduleTick(200);
     return job;
+  }
+
+  markSubmitted(jobId) {
+    const job = this.getJob(jobId);
+    if (!job) return null;
+    if (!job.submitted) {
+      job.submitted = true;
+      job.submittedAt = new Date().toISOString();
+      job.updatedAt = job.submittedAt;
+      this.store.recordRunJob(job.runName, job);
+      this.store.saveSoon();
+      this.onLog(`Marked ${job.id} as submitted`);
+    }
+    return job;
+  }
+
+  handleTabClosed(reason = "Flow tab closed — reopen https://flow.google.com/ and resume") {
+    this.pause(reason);
+    this.extensionState = { ...this.extensionState, tabFound: false, visible: false };
+    const affected = [];
+    for (const job of this.store.data.jobs) {
+      if (this.inFlight.has(job.id) || job.status === "running" || job.status === "downloading") {
+        this.inFlight.delete(job.id);
+        job.updatedAt = new Date().toISOString();
+        if (job.submitted) {
+          job.status = "failed";
+          job.errorCode = "needs_check";
+          job.error = "Flow tab closed after prompt was submitted. Check Flow before retrying to avoid duplicate generation.";
+          this.lastWarning = `Job ${job.id} needs manual check (tab closed after submit)`;
+          this.store.recordFailed();
+          this._resolveWaiters(job);
+        } else {
+          job.status = "queued";
+          job.errorCode = "tab_closed";
+          job.error = "Flow tab closed before submit — safely re-queued until Flow tab reopens.";
+        }
+        this.store.recordRunJob(job.runName, job);
+        affected.push(job);
+      }
+    }
+    this.store.saveSoon();
+    return affected;
   }
 
   markDownloading(jobId) {
