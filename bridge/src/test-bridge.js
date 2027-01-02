@@ -166,3 +166,94 @@ test("state store deduplicates uploaded asset hashes per project", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("handleTabClosed pauses queue, re-queues unsubmitted jobs, and flags submitted jobs as needs_check", () => {
+  const { dir, p } = tmpFile("state.json", "{}");
+  try {
+    const store = new StateStore(p);
+    const q = new JobQueue(store);
+
+    const beforeSubmit = q.enqueue({
+      mode: "flow-text-to-image",
+      kind: "image",
+      prompt: "shot before submit",
+      model: "nano-banana-3",
+      aspectRatio: "16:9",
+      outputs: 1,
+      imagePaths: [],
+      assetNames: [],
+    });
+    beforeSubmit.status = "running";
+    beforeSubmit.attempts = 1;
+    q.inFlight.add(beforeSubmit.id);
+
+    const afterSubmit = q.enqueue({
+      mode: "flow-text-to-image",
+      kind: "image",
+      prompt: "shot after submit",
+      model: "nano-banana-3",
+      aspectRatio: "16:9",
+      outputs: 1,
+      imagePaths: [],
+      assetNames: [],
+    });
+    afterSubmit.status = "running";
+    afterSubmit.attempts = 1;
+    q.inFlight.add(afterSubmit.id);
+    q.markSubmitted(afterSubmit.id);
+
+    q.handleTabClosed("Flow tab closed");
+
+    assert.equal(q.paused, true);
+    assert.equal(q.extensionState.tabFound, false);
+    assert.equal(q.inFlight.size, 0);
+
+    assert.equal(beforeSubmit.status, "queued");
+    assert.equal(beforeSubmit.errorCode, "tab_closed");
+
+    assert.equal(afterSubmit.status, "failed");
+    assert.equal(afterSubmit.errorCode, "needs_check");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("transient failure after submit refuses blind retry and daemon restart honors submitted flag", () => {
+  const { dir, p } = tmpFile("state.json", "{}");
+  try {
+    const store = new StateStore(p);
+    const q = new JobQueue(store);
+
+    const j = q.enqueue({
+      mode: "flow-text-to-image",
+      kind: "image",
+      prompt: "already submitted shot",
+      model: "nano-banana-3",
+      aspectRatio: "16:9",
+      outputs: 1,
+      imagePaths: [],
+      assetNames: [],
+    });
+    j.status = "running";
+    j.attempts = 1;
+    q.inFlight.add(j.id);
+    q.markSubmitted(j.id);
+
+    q.failJob(j.id, { error: "Content script disconnected", errorCode: "transient" });
+    assert.equal(j.status, "failed");
+    assert.equal(j.errorCode, "needs_check");
+
+    // Simulate daemon restart with one unsubmitted and one submitted running job
+    const store2 = new StateStore(p);
+    store2.data.jobs = [
+      { id: "j_unsub", status: "running", submitted: false, attempts: 1, runName: "r1" },
+      { id: "j_sub", status: "downloading", submitted: true, attempts: 1, runName: "r1" },
+    ];
+    const q2 = new JobQueue(store2);
+    assert.equal(q2.getJob("j_unsub").status, "queued");
+    assert.equal(q2.getJob("j_sub").status, "failed");
+    assert.equal(q2.getJob("j_sub").errorCode, "needs_check");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

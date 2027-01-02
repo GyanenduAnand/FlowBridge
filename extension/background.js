@@ -14,6 +14,8 @@ let activeSettings = {
   useDebugger: true,
 };
 let debuggerAttachedTabId = null;
+let activeFlowTabId = null;
+const activeJobsByTab = new Map(); // jobId -> tabId
 const pendingDownloads = new Map(); // downloadId -> { resolve, reject, timer }
 const downloadCaptureQueue = []; // array of { resolve, reject, timer, startedId }
 let pendingFileChooser = null; // { tabId, files, resolve, timer }
@@ -112,7 +114,9 @@ async function findFlowTab() {
   if (!tabs.length) return null;
   // Prefer an active visible tab if multiple exist
   const active = tabs.find((t) => t.active);
-  return active || tabs[0];
+  const chosen = active || tabs[0];
+  activeFlowTabId = chosen.id;
+  return chosen;
 }
 
 function extractProjectId(url) {
@@ -335,6 +339,7 @@ async function handleJobDispatch(job) {
   }
 
   const selectors = cachedSelectors || (await loadLocalSelectors());
+  activeJobsByTab.set(job.id, tab.id);
   try {
     const resp = await sendToTabWithInject(tab.id, {
       type: "job.run",
@@ -402,12 +407,16 @@ async function handleJobDispatch(job) {
 
     sendWs({ type: "job.complete", jobId: job.id, files, meta: resp.meta || {} });
   } catch (err) {
-    sendWs({
-      type: "job.failed",
-      jobId: job.id,
-      errorCode: "transient",
-      error: err?.message || String(err),
-    });
+    if (activeJobsByTab.has(job.id)) {
+      sendWs({
+        type: "job.failed",
+        jobId: job.id,
+        errorCode: "transient",
+        error: err?.message || String(err),
+      });
+    }
+  } finally {
+    activeJobsByTab.delete(job.id);
   }
 }
 
@@ -692,6 +701,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true });
         return;
       }
+      if (msg.type === "job.submitted" && msg.jobId) {
+        sendWs({ type: "job.submitted", jobId: msg.jobId });
+        sendResponse({ ok: true });
+        return;
+      }
       if (msg.type === "content.userActive") {
         await reportStatus().catch(() => {});
         sendResponse({ ok: true });
@@ -703,6 +717,34 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
   })();
   return true;
+});
+
+chrome.tabs.onRemoved.addListener((closedTabId) => {
+  const hadActiveJob = [...activeJobsByTab.values()].includes(closedTabId);
+  const wasFlowTab = closedTabId === activeFlowTabId;
+  if (!hadActiveJob && !wasFlowTab) return;
+
+  if (debuggerAttachedTabId === closedTabId) {
+    debuggerAttachedTabId = null;
+  }
+  if (pendingFileChooser?.tabId === closedTabId) {
+    clearTimeout(pendingFileChooser.timer);
+    const entry = pendingFileChooser;
+    pendingFileChooser = null;
+    entry.resolve({ ok: false, error: "Flow tab closed during file upload" });
+  }
+  if (activeFlowTabId === closedTabId) {
+    activeFlowTabId = null;
+  }
+  for (const [jobId, tid] of activeJobsByTab.entries()) {
+    if (tid === closedTabId) activeJobsByTab.delete(jobId);
+  }
+
+  sendWs({
+    type: "tab.closed",
+    tabId: closedTabId,
+    reason: "Flow tab closed — reopen https://flow.google.com/ and resume",
+  });
 });
 
 chrome.tabs.onActivated.addListener(() => { reportStatus().catch(() => {}); });

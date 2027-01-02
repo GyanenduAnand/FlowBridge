@@ -1000,6 +1000,8 @@
       };
     }
 
+    // Write-ahead marker before clicking submit so a tab close/crash never causes blind double-submits
+    chrome.runtime.sendMessage({ type: "job.submitted", jobId: job.id }).catch(() => {});
     await realClick(submitHit.el, debug);
 
     // Wait briefly to confirm submission took effect (prompt cleared or banner appeared)
